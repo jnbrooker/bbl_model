@@ -1,0 +1,12 @@
+# Sydney Thunder - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+S Konstas
+DA Warner
+M Gilkes
+CT Bancroft
+NJ Maddinson
+SW Billings
+CJ Green
+DR Sams
+TA Boult
+LH Ferguson
+T Sangha

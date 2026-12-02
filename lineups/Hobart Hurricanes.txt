@@ -1,0 +1,12 @@
+# Hobart Hurricanes - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+MJ Owen
+SD Hope
+J Weatherald
+BR McDermott
+Nikhil Chaudhary
+TH David
+NR Hobson
+Rishad Hossain
+NT Ellis
+A Zampa
+RP Meredith

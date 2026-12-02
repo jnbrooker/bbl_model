@@ -1,0 +1,12 @@
+# Sydney Sixers - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+TL Seifert
+SPD Smith
+JR Philippe
+O Davies
+JC Silk
+J Edwards
+JD Davies
+BJ Dwarshuis
+CJ Jordan
+SA Abbott
+CJ Rocchiccioli

@@ -1,0 +1,12 @@
+# Adelaide Strikers - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+MW Short
+AT Carey
+BA Stokes
+MS Chapman
+MW Harvey
+L Scott
+J Wadia
+N McAndrew
+HTRY Thornton
+Haris Rauf
+M Perry

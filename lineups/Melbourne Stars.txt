@@ -1,0 +1,12 @@
+# Melbourne Stars - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+SB Harper
+FH Allen
+BD Macdonald
+MP Stoinis
+GJ Maxwell
+HWR Cartwright
+J Overton
+C Overton
+MJ Swepson
+T Murphy
+PM Siddle

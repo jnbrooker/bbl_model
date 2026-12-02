@@ -1,0 +1,4 @@
+data/
+all_json.zip
+__pycache__/
+*.pyc

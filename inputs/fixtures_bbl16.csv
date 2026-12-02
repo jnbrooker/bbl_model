@@ -1,0 +1,41 @@
+match_no,date,home,away,venue,city
+1,2026-12-12,Melbourne Renegades,Perth Scorchers,MA Chidambaram Stadium,Chennai
+2,2026-12-15,Brisbane Heat,Sydney Sixers,The Gabba,Brisbane
+3,2026-12-16,Sydney Thunder,Adelaide Strikers,Manuka Oval,Canberra
+4,2026-12-17,Hobart Hurricanes,Brisbane Heat,Bellerive Oval,Hobart
+5,2026-12-18,Melbourne Stars,Adelaide Strikers,Melbourne Cricket Ground,Melbourne
+6,2026-12-19,Sydney Thunder,Sydney Sixers,Sydney Showground,Sydney
+7,2026-12-20,Perth Scorchers,Hobart Hurricanes,Perth Stadium,Perth
+8,2026-12-21,Melbourne Stars,Brisbane Heat,Junction Oval,Melbourne
+9,2026-12-22,Sydney Sixers,Melbourne Renegades,Sydney Cricket Ground,Sydney
+10,2026-12-23,Adelaide Strikers,Sydney Thunder,Adelaide Oval,Adelaide
+11,2026-12-24,Melbourne Renegades,Hobart Hurricanes,Junction Oval,Melbourne
+12,2026-12-26,Sydney Sixers,Brisbane Heat,Sydney Cricket Ground,Sydney
+13,2026-12-26,Perth Scorchers,Melbourne Stars,Perth Stadium,Perth
+14,2026-12-27,Sydney Thunder,Melbourne Renegades,Sydney Showground,Sydney
+15,2026-12-28,Brisbane Heat,Adelaide Strikers,The Gabba,Brisbane
+16,2026-12-29,Hobart Hurricanes,Melbourne Stars,Bellerive Oval,Hobart
+17,2026-12-30,Perth Scorchers,Sydney Thunder,Perth Stadium,Perth
+18,2026-12-31,Adelaide Strikers,Melbourne Stars,Adelaide Oval,Adelaide
+19,2027-01-01,Melbourne Renegades,Sydney Sixers,Melbourne Cricket Ground,Melbourne
+20,2027-01-01,Brisbane Heat,Hobart Hurricanes,The Gabba,Brisbane
+21,2027-01-02,Sydney Thunder,Perth Scorchers,Sydney Showground,Sydney
+22,2027-01-03,Sydney Sixers,Adelaide Strikers,Manuka Oval,Canberra
+23,2027-01-04,Melbourne Stars,Melbourne Renegades,Melbourne Cricket Ground,Melbourne
+24,2027-01-04,Perth Scorchers,Brisbane Heat,Perth Stadium,Perth
+25,2027-01-05,Hobart Hurricanes,Sydney Thunder,Bellerive Oval,Hobart
+26,2027-01-06,Adelaide Strikers,Melbourne Renegades,Adelaide Oval,Adelaide
+27,2027-01-07,Melbourne Stars,Sydney Sixers,Melbourne Cricket Ground,Melbourne
+28,2027-01-08,Brisbane Heat,Perth Scorchers,The Gabba,Brisbane
+29,2027-01-09,Hobart Hurricanes,Adelaide Strikers,University of Tasmania Stadium,Launceston
+30,2027-01-10,Sydney Sixers,Perth Scorchers,Sydney Cricket Ground,Sydney
+31,2027-01-10,Melbourne Renegades,Brisbane Heat,Junction Oval,Melbourne
+32,2027-01-11,Sydney Thunder,Melbourne Stars,Manuka Oval,Canberra
+33,2027-01-12,Adelaide Strikers,Hobart Hurricanes,Adelaide Oval,Adelaide
+34,2027-01-13,Perth Scorchers,Melbourne Renegades,Perth Stadium,Perth
+35,2027-01-14,Melbourne Stars,Hobart Hurricanes,Melbourne Cricket Ground,Melbourne
+36,2027-01-15,Sydney Sixers,Sydney Thunder,Sydney Cricket Ground,Sydney
+37,2027-01-16,Adelaide Strikers,Perth Scorchers,Adelaide Oval,Adelaide
+38,2027-01-16,Melbourne Renegades,Melbourne Stars,Melbourne Cricket Ground,Melbourne
+39,2027-01-17,Hobart Hurricanes,Sydney Sixers,Bellerive Oval,Hobart
+40,2027-01-17,Brisbane Heat,Sydney Thunder,The Gabba,Brisbane

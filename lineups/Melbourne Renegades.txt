@@ -1,0 +1,12 @@
+# Melbourne Renegades - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+J Brown
+JM Bairstow
+CA Lynn
+J Fraser-McGurk
+MG Bracewell
+BAD Manenti
+W Sutherland
+SM Elliott
+JP Behrendorff
+Mustafizur Rahman
+C Stow

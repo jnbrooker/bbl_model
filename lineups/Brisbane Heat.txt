@@ -1,0 +1,12 @@
+# Brisbane Heat - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
+UT Khawaja
+TB Robinson
+MT Renshaw
+JJ Peirson
+M Bryant
+BJ Jacobs
+MG Neser
+XC Bartlett
+SH Johnson
+MP Kuhnemann
+Thomas Balkin
