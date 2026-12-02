@@ -30,10 +30,13 @@ A_R = 0.0006             # runs tilt per Elo point (100 pts ~ +/-6% strike rate)
 RUNS = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 6.0])
 RUNS_NB = RUNS
 
-DEFAULT_PARAMS = dict(k_wkt=4.67, k_run=4.44, n0=173.0, k_floor=0.18,
-                      init_bat_run=-78.4, init_bat_wkt=0.6,
-                      init_bowl_run=-22.4, init_bowl_wkt=10.1,
-                      k_venue_run=0.75, k_venue_wkt=0.20)
+DEFAULT_PARAMS = dict(  # tuned on 2022-23, validated on 2024-26 against the settled-batter baseline
+    k_wkt=3.880, k_run=2.593, n0=111.2, k_floor=0.287,
+    init_bat_run=-78.4, init_bat_wkt=0.6,
+    init_bowl_run=-22.4, init_bowl_wkt=10.1,
+    k_venue_run=0.75, k_venue_wkt=0.20,
+    k_phase=1.274, phase_decay=0.0048,
+    form_tau=0.0, k_inn=0.0, inn_decay=0.0)   # form decay / chase adjustments tested, not adopted
 
 VENUE_ALIASES = {
     "Etihad Stadium": "Docklands Stadium", "Marvel Stadium": "Docklands Stadium",
@@ -73,22 +76,52 @@ def _tilt(q, theta):
     return w, m
 
 
+PARAM_ORDER = ["k_wkt", "k_run", "n0", "k_floor", "init_bat_run", "init_bat_wkt", "init_bowl_run",
+               "init_bowl_wkt", "k_venue_run", "k_venue_wkt", "k_phase", "phase_decay",
+               "form_tau", "k_inn", "inn_decay"]
+
+
+def params_array(p):
+    p = {**DEFAULT_PARAMS, **p}
+    return np.array([p[k] for k in PARAM_ORDER], dtype=np.float64)
+
+
 def new_state(n_players, n_venues):
-    """R: bat_run, bat_wkt, bowl_run, bowl_wkt (offsets from 1500); V: venue runs, wkt offsets;
-    nb/nw: balls faced/bowled; seen flags for applying the debut prior."""
-    return (np.zeros((n_players, 4)), np.zeros((n_venues, 2)), np.zeros(n_players),
-            np.zeros(n_players), np.zeros(n_players, dtype=np.bool_), np.zeros(n_players, dtype=np.bool_))
+    """R: bat_run, bat_wkt, bowl_run, bowl_wkt (offsets from 1500);
+    PH: per-phase adjustments (powerplay / middle / death) to the same four ratings;
+    V: venue runs, wkt offsets; nb/nw: balls faced/bowled; seen flags for the debut prior."""
+    return dict(R=np.zeros((n_players, 4)), PH=np.zeros((n_players, 3, 4)), V=np.zeros((n_venues, 2)),
+                IN=np.zeros((n_players, 2, 4)), last_day=np.full(n_players, -1, dtype=np.int64),
+                nb=np.zeros(n_players), nw=np.zeros(n_players),
+                sb=np.zeros(n_players, dtype=np.bool_), sw=np.zeros(n_players, dtype=np.bool_))
 
 
 @njit(cache=True)
-def elo_step(R, V, nb, nw, seen_b, seen_w, start, end, bat, bowl, venue, outcome, P,
-             k_wkt, k_run, n0, k_floor, init_br, init_bw, init_wr, init_ww, kv_run, kv_wkt,
-             eval_from, run_value, ll):
-    """Process legal deliveries [start, end) in place, updating the state arrays."""
+def elo_step(R, PH, IN, V, nb, nw, seen_b, seen_w, last_day, start, end, bat, bowl, venue, phase,
+             inn, day, outcome, P, prm, eval_from, run_value, ll):
+    """Process legal deliveries [start, end) in place, updating the state arrays.
+
+    Effective rating for a ball = main rating + that player's adjustment for the ball's phase.
+    Both are updated from the same error; the phase adjustment moves k_phase times as fast and
+    decays toward zero, so it only holds what is genuinely phase-specific."""
+    k_wkt, k_run, n0, k_floor = prm[0], prm[1], prm[2], prm[3]
+    init_br, init_bw, init_wr, init_ww = prm[4], prm[5], prm[6], prm[7]
+    kv_run, kv_wkt, k_ph, ph_dec = prm[8], prm[9], prm[10], prm[11]
+    tau, k_in, in_dec = prm[12], prm[13], prm[14]
     for i in range(start, end):
         t = bat[i]
         w = bowl[i]
         v = venue[i]
+        f = phase[i]
+        g = inn[i]
+        # form: ratings fade toward average over time away from the game
+        if tau > 0:
+            for pl in (t, w):
+                if last_day[pl] >= 0 and day[i] > last_day[pl]:
+                    fac = np.exp(-(day[i] - last_day[pl]) / tau)
+                    for k in range(4):
+                        R[pl, k] *= fac
+                last_day[pl] = day[i]
         if not seen_b[t]:
             seen_b[t] = True
             R[t, 0] = init_br
@@ -101,14 +134,14 @@ def elo_step(R, V, nb, nw, seen_b, seen_w, start, end, bat, bowl, venue, outcome
         kw = k_floor + (1 - k_floor) * n0 / (n0 + nw[w])
         p = P[i]
         p0 = p[0]
-        lg = np.log(p0 / (1 - p0)) + A_W * (R[w, 3] - R[t, 1] + V[v, 1])
+        lg = np.log(p0 / (1 - p0)) + A_W * (R[w, 3] + PH[w, f, 3] + IN[w, g, 3]
+                                            - R[t, 1] - PH[t, f, 1] - IN[t, g, 1] + V[v, 1])
         pw = 1.0 / (1.0 + np.exp(-lg))
         prest = 1.0 - p0 - p[1]
         q = p[2:] / prest
-        theta = A_R * (R[t, 0] - R[w, 2] + V[v, 0])
+        theta = A_R * (R[t, 0] + PH[t, f, 0] + IN[t, g, 0] - R[w, 2] - PH[w, f, 2] - IN[w, g, 2] + V[v, 0])
         qt, er = _tilt(q, theta)
         o = outcome[i]
-        # probability of the observed class under the full model
         if i >= eval_from:
             if o == 0:
                 ll[i] = np.log(pw)
@@ -121,6 +154,10 @@ def elo_step(R, V, nb, nw, seen_b, seen_w, start, end, bat, bowl, venue, outcome
             e = y - pw
             R[w, 3] += k_wkt * kw * e
             R[t, 1] -= k_wkt * kt * e
+            PH[w, f, 3] = (1 - ph_dec) * PH[w, f, 3] + k_ph * k_wkt * kw * e
+            PH[t, f, 1] = (1 - ph_dec) * PH[t, f, 1] - k_ph * k_wkt * kt * e
+            IN[w, g, 3] = (1 - in_dec) * IN[w, g, 3] + k_in * k_wkt * kw * e
+            IN[t, g, 1] = (1 - in_dec) * IN[t, g, 1] - k_in * k_wkt * kt * e
             V[v, 1] += kv_wkt * e
         if o >= 2:
             eg = 0.0
@@ -129,21 +166,28 @@ def elo_step(R, V, nb, nw, seen_b, seen_w, start, end, bat, bowl, venue, outcome
             e = run_value[o - 2] - eg
             R[t, 0] += k_run * kt * e
             R[w, 2] -= k_run * kw * e
+            PH[t, f, 0] = (1 - ph_dec) * PH[t, f, 0] + k_ph * k_run * kt * e
+            PH[w, f, 2] = (1 - ph_dec) * PH[w, f, 2] - k_ph * k_run * kw * e
+            IN[t, g, 0] = (1 - in_dec) * IN[t, g, 0] + k_in * k_run * kt * e
+            IN[w, g, 2] = (1 - in_dec) * IN[w, g, 2] - k_in * k_run * kw * e
             V[v, 0] += kv_run * e
         nb[t] += 1
         nw[w] += 1
 
 
-def run_elo(bat, bowl, venue, outcome, P, n_players, n_venues, k_wkt, k_run, n0, k_floor,
-            init_br, init_bw, init_wr, init_ww, kv_run, kv_wkt, eval_from, run_value):
-    """Process all given legal deliveries from scratch. Returns ratings, venue ratings, ball
-    counts and the log-probability of each observed outcome before the update (for scoring)."""
-    R, V, nb, nw, sb, sw = new_state(n_players, n_venues)
-    ll = np.zeros(len(bat))
-    elo_step(R, V, nb, nw, sb, sw, 0, len(bat), bat, bowl, venue, outcome, P,
-             k_wkt, k_run, n0, k_floor, init_br, init_bw, init_wr, init_ww, kv_run, kv_wkt,
-             eval_from, run_value, ll)
-    return R, V, nb, nw, ll
+def step(S, start, end, inputs, p, ll=None, eval_from=None, weighting="linear"):
+    """Advance state S (from new_state) over legal deliveries [start, end)."""
+    leg, players, venues, bat, bowl, ven, P = inputs
+    if ll is None:
+        ll = np.zeros(len(leg))
+    if eval_from is None:
+        eval_from = len(leg)
+    day = (leg.date.values.astype("datetime64[D]").astype(np.int64))
+    elo_step(S["R"], S["PH"], S["IN"], S["V"], S["nb"], S["nw"], S["sb"], S["sw"], S["last_day"],
+             start, end, bat, bowl, ven, leg.phase.values.astype(np.int64),
+             (leg.innings.values - 1).astype(np.int64), day, leg.outcome.values.astype(np.int64), P,
+             params_array(p), eval_from, run_value_vec(weighting), ll)
+    return ll
 
 
 def prepare(balls, baseline):
@@ -174,11 +218,10 @@ def run_value_vec(name):
     return np.asarray(RUN_WEIGHTINGS[name], dtype=np.float64)
 
 
-def fit(leg, players, venues, bat, bowl, ven, P, params=None, eval_from=None, weighting="linear"):
-    p = {**DEFAULT_PARAMS, **(params or {})}
-    if eval_from is None:
-        eval_from = len(leg)
-    return run_elo(bat, bowl, ven, leg.outcome.values.astype(np.int64), P, len(players), len(venues),
-                   p["k_wkt"], p["k_run"], p["n0"], p["k_floor"],
-                   p["init_bat_run"], p["init_bat_wkt"], p["init_bowl_run"], p["init_bowl_wkt"],
-                   p["k_venue_run"], p["k_venue_wkt"], eval_from, run_value_vec(weighting))
+def fit(inputs, params=None, eval_from=None, weighting="linear", end=None):
+    """Run from scratch over all (or the first `end`) deliveries. Returns (state, ll)."""
+    leg, players, venues = inputs[0], inputs[1], inputs[2]
+    S = new_state(len(players), len(venues))
+    ll = step(S, 0, len(leg) if end is None else end, inputs, params or {}, eval_from=eval_from,
+              weighting=weighting)
+    return S, ll

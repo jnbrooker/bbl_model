@@ -6,11 +6,17 @@ import pandas as pd
 #   0: bowler-credited wicket, 1: run out, 2..7: runs off bat 0,1,2,3,4,6 (5->4, 7->6)
 RUN_VALUES = np.array([0, 1, 2, 3, 4, 6])
 BOWLER_WICKETS = {"caught", "bowled", "lbw", "caught and bowled", "stumped", "hit wicket"}
+SETTLE_EDGES = np.array([0, 3, 6, 10, 15, 25, 40])  # batter's balls faced so far this innings
+N_SETTLE = len(SETTLE_EDGES)
 RRR_EDGES = np.array([0.0, 0.9, 1.15, 1.4, 1.65, 1.9, 2.3, 99])  # required runs per ball
 
 
 def phase_of(over):
     return np.where(over < 6, 0, np.where(over < 15, 1, 2))
+
+
+def settle_bucket(faced):
+    return (np.searchsorted(SETTLE_EDGES, faced, side="right") - 1).astype(np.int8)
 
 
 def rrr_bucket(need, balls_left):
@@ -55,6 +61,11 @@ def load_balls():
     b["balls_left"] = (tgt_overs * 6 - b["legal_before"]).clip(lower=1).astype(np.int16)
     b["need"] = (b["target_runs"] - b["score"]).astype(float)
     b["phase"] = phase_of(b["over"].values).astype(np.int8)
+    # balls the striker has faced before this delivery (wides don't count as balls faced)
+    faced = (b["wides"] == 0).astype(np.int16)
+    gb = faced.groupby([b["match_id"], b["innings"], b["batter"]], sort=False)
+    b["bat_faced"] = (gb.cumsum() - faced).astype(np.int16)
+    b["settle"] = settle_bucket(b["bat_faced"].values)
     rb = rrr_bucket(b["need"].fillna(0).values, b["balls_left"].values)
     b["chase"] = np.where(b["innings"] == 2, rb + 1, 0).astype(np.int8)  # 0 = first innings
     rb6 = np.where(b.runs_bat.values >= 6, 6, np.where(b.runs_bat.values == 5, 4, b.runs_bat.values))

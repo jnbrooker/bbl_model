@@ -57,6 +57,12 @@ model gave 5% moves the bowler +0.95K; a dot in the 19th over (when the baseline
 is worth more to the bowler than a dot in the 8th.
 
 Other details:
+* **Phase ratings:** each player also carries powerplay / middle / death adjustments (decaying toward
+  zero) on top of the four ratings; the sim uses the rating for the phase being bowled.
+* **Settled batter:** the baseline includes how many balls the striker has faced this innings
+  (new batters ~1.0 runs/ball vs ~1.5 once set). This was the single biggest accuracy gain.
+* Tested and rejected (code kept, switched off): form/inactivity decay, batting-first vs chasing
+  adjustments, and hand-weighted run values (cap sixes, sqrt, convex). See `python -m bbl.tune`.
 * K shrinks with experience: `K · (floor + (1−floor)·n0/(n0+balls))`. All parameters (K values,
   shrinkage, starting ratings for debutants, venue K) were tuned by minimising out-of-sample
   log loss on 2023–26 deliveries.

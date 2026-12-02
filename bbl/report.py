@@ -16,7 +16,7 @@ from bbl.ratings import RatingState  # noqa: F401
 
 PROC = "data/processed"
 OUT = "output/BBL16_projections.xlsx"
-FONT = "Arial"
+FONT = "Avenir"
 HDR_FILL = PatternFill("solid", start_color="1F3864")
 SUB_FILL = PatternFill("solid", start_color="D9E1F2")
 TEAM_FILL = PatternFill("solid", start_color="FFF2CC")
@@ -59,11 +59,16 @@ def write_table(ws, df, row=1, col=1, formats=None, header_height=30):
     return row + len(df)
 
 
-def font_all(ws):
-    for row in ws.iter_rows():
-        for c in row:
-            if c.value is not None and (c.font is None or c.font.name != FONT):
-                c.font = F(bold=c.font.bold if c.font else False)
+def font_all(wb):
+    """Make every populated cell use FONT, keeping bold/italic/size/colour."""
+    from copy import copy
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if c.value is not None and c.font.name != FONT:
+                    f = copy(c.font)
+                    f.name = FONT
+                    c.font = f
 
 
 def build():
@@ -99,8 +104,13 @@ def build():
         "Every legal ball updates batter vs bowler by how surprising the result was given the match situation "
         "(over, wickets, innings, required rate, year) and the venue.",
         "Bat/Bowl Elo = simple average of the two component ratings (a quick overall index).",
+        "Phase ratings: each player also has powerplay (overs 1-6), middle (7-15) and death (16-20) adjustments "
+        "that move with phase-specific results and decay back toward zero; the sim uses the rating for the "
+        "phase being bowled. Headline ratings are the over-weighted average of the three phases.",
         "~100 Elo points on bat_run is roughly +/-6% strike rate; on wickets, ~1.8x odds of dismissal per 100 pts.",
         "Players with no T20 data start at the new-player prior (shown as 'no data').",
+        "Settled-batter effect: the situation baseline also knows how many balls the striker has faced "
+        "(new batters score ~1.0 runs/ball vs ~1.5 once set), in both the ratings and the simulator.",
     ]
     for i, t in enumerate(notes, r + 1):
         ws.cell(row=i, column=1, value=t).font = F()
@@ -114,7 +124,7 @@ def build():
               ("Elo - All Players", "Elo ratings for all active players with 500+ balls"),
               ("XIs", "Auto-picked XIs in batting order"),
               ("Head to Head", "P(row team beats column team) at the row team's home ground"),
-              ("Backtest", "Out-of-sample test of how each ball result is weighted in the Elo")]
+              ("Backtest", "Out-of-sample test of Elo variants (ball weighting, phase ratings)")]
     for i, (a, b) in enumerate(sheets, r + 1):
         ws.cell(row=i, column=1, value=a).font = F(bold=True)
         ws.cell(row=i, column=2, value=b).font = F()
@@ -275,7 +285,8 @@ def build():
     Q["balls_bowled"] = [int(st.nw[st.pidx[p]]) if p in st.pidx else 0 for p in Q.player_id]
     Q = Q.sort_values(["team", "in_xi", "bat_pos"], ascending=[True, False, True])
     hdr = ["Team", "Player (sheet)", "Cricsheet name", "In XI", "Overseas", "Keeper", "Bat run", "Bat wkt",
-           "Bat Elo", "Bowl run", "Bowl wkt", "Bowl Elo", "Balls faced", "Balls bowled", "Usual bat pos",
+           "Bat Elo", "Bowl run", "Bowl wkt", "Bowl Elo", "Bat Elo PP", "Bat Elo Mid", "Bat Elo Death",
+           "Bowl Elo PP", "Bowl Elo Mid", "Bowl Elo Death", "Balls faced", "Balls bowled", "Usual bat pos",
            "Overs / match", "BBL apps", "Last played", "Note"]
     for j, h in enumerate(hdr, 1):
         ws.cell(row=1, column=j, value=h)
@@ -285,21 +296,22 @@ def build():
         lp = q.last_played.to_pydatetime() if pd.notna(q.last_played) else None
         vals = [q.team, q.sheet_name, q.cricsheet_name, "Y" if q.in_xi else "", "Y" if q.overseas else "",
                 "Y" if q.wk else "", q.bat_run, q.bat_wkt, f"=AVERAGE(G{i}:H{i})", q.bowl_run, q.bowl_wkt,
-                f"=AVERAGE(J{i}:K{i})", q.balls_faced, q.balls_bowled,
+                f"=AVERAGE(J{i}:K{i})", q.bat_elo_pp, q.bat_elo_mid, q.bat_elo_death,
+                q.bowl_elo_pp, q.bowl_elo_mid, q.bowl_elo_death, q.balls_faced, q.balls_bowled,
                 q.bat_pos if q.balls_faced > 0 else None, q.exp_overs, q.bbl_apps, lp,
                 "new-player prior (no T20 data)" if q.cricsheet_name == "(no data)" else (q.match_note or "")]
-        fm = [None] * 6 + ["0", "0", "0", "0", "0", "0", "#,##0", "#,##0", "0.0", "0.0", "0", "dd-mmm-yy", None]
+        fm = [None] * 6 + ["0"] * 12 + ["#,##0", "#,##0", "0.0", "0.0", "0", "dd-mmm-yy", None]
         for j, (v, f_) in enumerate(zip(vals, fm), 1):
             c = ws.cell(row=i, column=j, value=v); c.font = F(bold=bool(q.in_xi) and j == 2)
             if f_: c.number_format = f_
     last = len(Q) + 1
-    for col in ("G", "H", "I", "J", "K", "L"):
+    for col in ("G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R"):
         ws.conditional_formatting.add(f"{col}2:{col}{last}", ColorScaleRule(
             start_type="num", start_value=1400, start_color="F8696B", mid_type="num", mid_value=1500,
             mid_color="FFFFFF", end_type="num", end_value=1650, end_color="63BE7B"))
-    set_widths(ws, [20, 22, 18, 6, 9, 7, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 9, 11, 34])
+    set_widths(ws, [20, 22, 18, 6, 9, 7] + [9] * 12 + [10, 10, 10, 10, 9, 11, 34])
     ws.freeze_panes = "C2"
-    ws.auto_filter.ref = f"A1:S{last}"
+    ws.auto_filter.ref = f"A1:Y{last}"
 
     # ------------------------------------------------------------------ Elo all
     ws = wb.create_sheet("Elo - All Players")
@@ -311,15 +323,17 @@ def build():
     A = A[(A.last_played >= "2025-01-01") & ((A.balls_faced >= 500) | (A.balls_bowled >= 500))]
     A = A.sort_values("bat_elo", ascending=False)
     hdr = ["Player", "Bat run", "Bat wkt", "Bat Elo", "Bowl run", "Bowl wkt", "Bowl Elo", "Balls faced",
-           "Balls bowled", "Last played"]
+           "Balls bowled", "Last played", "Bat Elo PP", "Bat Elo Mid", "Bat Elo Death",
+           "Bowl Elo PP", "Bowl Elo Mid", "Bowl Elo Death"]
     for j, h in enumerate(hdr, 1):
         ws.cell(row=1, column=j, value=h)
     style_header(ws, 1, len(hdr))
     for i, a in enumerate(A.itertuples(index=False), 2):
         vals = [a.name, a.bat_run, a.bat_wkt, f'=IF(COUNT(B{i}:C{i})=2,AVERAGE(B{i}:C{i}),"")', a.bowl_run, a.bowl_wkt,
                 f'=IF(COUNT(E{i}:F{i})=2,AVERAGE(E{i}:F{i}),"")', a.balls_faced, a.balls_bowled,
-                a.last_played.to_pydatetime()]
-        fm = [None, "0", "0", "0", "0", "0", "0", "#,##0", "#,##0", "dd-mmm-yy"]
+                a.last_played.to_pydatetime(), a.bat_elo_pp, a.bat_elo_mid, a.bat_elo_death,
+                a.bowl_elo_pp, a.bowl_elo_mid, a.bowl_elo_death]
+        fm = [None, "0", "0", "0", "0", "0", "0", "#,##0", "#,##0", "dd-mmm-yy"] + ["0"] * 6
         for j, (v, f_) in enumerate(zip(vals, fm), 1):
             if isinstance(v, float) and np.isnan(v):
                 v = None
@@ -327,9 +341,9 @@ def build():
             if f_: c.number_format = f_
     ws.cell(row=len(A) + 3, column=1, value="Active since 2025 with 500+ balls faced or bowled; ratings shown only "
                                             "for the discipline with 500+ balls.").font = F(italic=True)
-    set_widths(ws, [24, 9, 9, 9, 9, 9, 9, 11, 11, 12])
+    set_widths(ws, [24, 9, 9, 9, 9, 9, 9, 11, 11, 12] + [10] * 6)
     ws.freeze_panes = "B2"
-    ws.auto_filter.ref = f"A1:J{len(A) + 1}"
+    ws.auto_filter.ref = f"A1:P{len(A) + 1}"
 
     # ------------------------------------------------------------------ XIs
     ws = wb.create_sheet("XIs")
@@ -375,12 +389,20 @@ def build():
                  "linear = current model: a ball's runs count at face value, weighted by how surprising they were.",
                  "cap4 = six counts as four; sqrt = damps boundaries; convex = boosts boundaries; "
                  "runs_only / wickets_only = one rating dimension switched off; venue_only / no_elo = no player ratings.",
+                 "phase = linear plus powerplay/middle/death adjustments. Gain over linear on 2024-26: "
+                 "0.00030 +/- 0.00009 per ball (2 s.e., clustered by match); BBL 0.00046 +/- 0.00028.",
+                 "settled batter (adopted) = phase plus balls-faced-this-innings in the baseline. Gain over phase: "
+                 "0.00655 +/- 0.00036 per ball; BBL 0.00626 +/- 0.00139 (larger than all player ratings combined).",
+                 "Rejected on top of settled: chase adjustments (+0.00005 +/- 0.00003; BBL +0.00005 +/- 0.00010, and "
+                 "behaves like within-match 'hot today' form rather than chasing skill); form decay "
+                 "(+0.00002 +/- 0.00003; tuner pushed the decay to ~22 years, i.e. off).",
                  "Match-level check (earlier, BBL 2023/24-2025/26, 115 games, walk-forward): log loss 0.674 vs coin flip 0.693, "
                  "Brier 0.240 vs 0.250, picked the winner 61.7%."]
         for k, t in enumerate(notes):
             ws.cell(row=end + 2 + k, column=1, value=t).font = F(italic=True)
         set_widths(ws, [16] + [12] * (len(B.columns) - 1))
 
+    font_all(wb)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     wb.save(OUT)
     print("wrote", OUT)

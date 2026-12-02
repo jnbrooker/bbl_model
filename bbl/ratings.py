@@ -17,22 +17,28 @@ PROC = "data/processed"
 _CACHE = {}
 
 
-def _load_inputs():
+BASELINE = "baseline_settled"   # which fitted baseline the Elo runs against (baseline / baseline_settled)
+
+
+def _load_inputs(baseline=None):
     """Elo inputs (legal balls + baseline probabilities) and full deliveries, cached on disk."""
-    if "inputs" in _CACHE:
-        return _CACHE["inputs"]
-    path = f"{PROC}/elo_input.pkl"
-    balls = load_balls()
+    baseline = baseline or BASELINE
+    if baseline in _CACHE:
+        return _CACHE[baseline]
+    path = f"{PROC}/elo_input{baseline[len('baseline'):]}.pkl"
+    balls = _CACHE.get("balls")
+    if balls is None:
+        balls = _CACHE["balls"] = load_balls()
     if os.path.exists(path):
         inp = pickle.load(open(path, "rb"))
     else:
-        bl = pickle.load(open(f"{PROC}/baseline.pkl", "rb"))
+        bl = pickle.load(open(f"{PROC}/{baseline}.pkl", "rb"))
         leg, players, venues, bat, bowl, ven, P = elo.prepare(balls, bl)
-        inp = (leg[["match_id", "date", "event", "innings", "batter", "bowler", "outcome", "venue_n"]],
+        inp = (leg[["match_id", "date", "event", "innings", "batter", "bowler", "outcome", "venue_n", "phase"]],
                players, venues, bat, bowl, ven, P)
         pickle.dump(inp, open(path, "wb"))
-    _CACHE["inputs"] = (inp, balls)
-    return _CACHE["inputs"]
+    _CACHE[baseline] = (inp, balls)
+    return _CACHE[baseline]
 
 
 @dataclass
@@ -51,6 +57,7 @@ class RatingState:
     bat_pos: dict = field(default_factory=dict)       # player -> mean recent batting position
     bowl_usage: dict = field(default_factory=dict)    # player -> (20,) expected overs at each over idx per match
     last_xi: dict = field(default_factory=dict)       # BBL team -> (date, [ids in batting order])
+    PH: np.ndarray = None          # (n_players, 3, 4) phase adjustments: powerplay / middle / death
 
     def player_ratings(self, pid):
         """(bat_run, bat_wkt, bowl_run, bowl_wkt) offsets; unseen players get the new-player prior."""
@@ -64,24 +71,42 @@ class RatingState:
                 r[2:] = self.R[i, 2:]
         return r
 
+    def phase_ratings(self, pid):
+        """(3 phases, 4) effective ratings = main rating + phase adjustment."""
+        r = np.tile(self.player_ratings(pid), (3, 1))
+        i = self.pidx.get(pid)
+        if self.PH is not None and i is not None:
+            r = r + self.PH[i]
+        return r
+
     def venue_rating(self, venue):
         i = self.vidx.get(elo.norm_venue(venue))
         return np.zeros(2) if i is None else self.V[i]
 
     def table(self, min_balls=120):
-        rows = []
-        for i, p in enumerate(self.players):
-            rows.append(dict(player_id=p, name=self.names.get(p, p),
-                             bat_run=1500 + self.R[i, 0], bat_wkt=1500 + self.R[i, 1],
-                             bowl_run=1500 + self.R[i, 2], bowl_wkt=1500 + self.R[i, 3],
-                             balls_faced=int(self.nb[i]), balls_bowled=int(self.nw[i])))
-        df = pd.DataFrame(rows)
+        """Effective ratings (main + over-weighted phase adjustments) plus per-phase composites."""
+        w = np.array([6, 9, 5]) / 20
+        PH = self.PH if self.PH is not None else np.zeros((len(self.players), 3, 4))
+        E = self.R + np.einsum("p,ipk->ik", w, PH)
+        df = pd.DataFrame(dict(player_id=self.players, name=[self.names.get(p, p) for p in self.players],
+                               bat_run=1500 + E[:, 0], bat_wkt=1500 + E[:, 1],
+                               bowl_run=1500 + E[:, 2], bowl_wkt=1500 + E[:, 3],
+                               balls_faced=self.nb.astype(int), balls_bowled=self.nw.astype(int)))
         # composite indices (expected impact vs an average opponent in an average situation)
-        df["bat_elo"] = 1500 + 0.5 * (df.bat_run - 1500) + 0.5 * (df.bat_wkt - 1500)
-        df["bowl_elo"] = 1500 + 0.5 * (df.bowl_run - 1500) + 0.5 * (df.bowl_wkt - 1500)
-        df.loc[df.balls_faced < min_balls, ["bat_run", "bat_wkt", "bat_elo"]] = np.nan
-        df.loc[df.balls_bowled < min_balls, ["bowl_run", "bowl_wkt", "bowl_elo"]] = np.nan
+        df["bat_elo"] = (df.bat_run + df.bat_wkt) / 2
+        df["bowl_elo"] = (df.bowl_run + df.bowl_wkt) / 2
+        for k, ph in enumerate(("pp", "mid", "death")):
+            F = self.R + PH[:, k]
+            df[f"bat_elo_{ph}"] = 1500 + F[:, :2].mean(1)
+            df[f"bowl_elo_{ph}"] = 1500 + F[:, 2:].mean(1)
+        bat_cols = ["bat_run", "bat_wkt", "bat_elo", "bat_elo_pp", "bat_elo_mid", "bat_elo_death"]
+        df.loc[df.balls_faced < min_balls, bat_cols] = np.nan
+        df.loc[df.balls_bowled < min_balls, [c.replace("bat", "bowl") for c in bat_cols]] = np.nan
         return df
+
+
+def load_baseline():
+    return pickle.load(open(f"{PROC}/{BASELINE}.pkl", "rb"))
 
 
 def build_state(cutoff=None, params=None, profile_matches=30, weighting="linear"):
@@ -90,13 +115,9 @@ def build_state(cutoff=None, params=None, profile_matches=30, weighting="linear"
     cutoff = pd.Timestamp(cutoff) if cutoff is not None else leg.date.max() + pd.Timedelta(days=1)
     n = int(np.searchsorted(leg.date.values, np.datetime64(cutoff)))
     p = {**elo.DEFAULT_PARAMS, **(params or {})}
-    R, V, nb, nw, _ = elo.run_elo(
-        bat[:n], bowl[:n], ven[:n], leg.outcome.values[:n].astype(np.int64), P[:n],
-        len(players), len(venues), p["k_wkt"], p["k_run"], p["n0"], p["k_floor"],
-        p["init_bat_run"], p["init_bat_wkt"], p["init_bowl_run"], p["init_bowl_wkt"],
-        p["k_venue_run"], p["k_venue_wkt"], n, elo.run_value_vec(weighting))
-    st = RatingState(cutoff, players, {x: i for i, x in enumerate(players)}, R, nb, nw,
-                     venues, {x: i for i, x in enumerate(venues)}, V, p)
+    S, _ = elo.fit((leg, players, venues, bat, bowl, ven, P), p, weighting=weighting, end=n)
+    st = RatingState(cutoff, players, {x: i for i, x in enumerate(players)}, S["R"], S["nb"], S["nw"],
+                     venues, {x: i for i, x in enumerate(venues)}, S["V"], p, PH=S["PH"])
     st.names = dict(pd.read_parquet(f"{PROC}/players.parquet").values)
     _add_profiles(st, balls[balls.date < cutoff], profile_matches)
     return st

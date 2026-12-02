@@ -18,6 +18,7 @@ import pandas as pd
 
 from bbl import elo, sim
 from bbl.baseline import Baseline  # noqa: F401
+from bbl.ratings import load_baseline
 from bbl.features import rated_matches
 from bbl.ratings import RatingState, _add_profiles, _load_inputs
 
@@ -50,26 +51,21 @@ def monthly_profiles(months, balls, names):
 
 
 def run_variant(name, wt, params, tm, inputs, profiles, bl, ex, n, names):
-    leg, players, venues, bat, bowl, ven, P = inputs
-    outcome = leg.outcome.values.astype(np.int64)
-    rv = elo.run_value_vec(wt)
+    leg, players, venues = inputs[0], inputs[1], inputs[2]
     p = {**elo.DEFAULT_PARAMS, **params}
-    R, V, nb, nw, sb, sw = elo.new_state(len(players), len(venues))
-    ll = np.zeros(len(leg))
+    S = elo.new_state(len(players), len(venues))
     dates = leg.date.values
     done = 0
     tables = {}
     rows = []
     for date, day in tm.groupby("date", sort=True):
         upto = int(np.searchsorted(dates, np.datetime64(date)))
-        elo.elo_step(R, V, nb, nw, sb, sw, done, upto, bat, bowl, ven, outcome, P,
-                     p["k_wkt"], p["k_run"], p["n0"], p["k_floor"], p["init_bat_run"], p["init_bat_wkt"],
-                     p["init_bowl_run"], p["init_bowl_wkt"], p["k_venue_run"], p["k_venue_wkt"],
-                     len(leg), rv, ll)
+        elo.step(S, done, upto, inputs, p, weighting=wt)
         done = upto
         bat_pos, usage = profiles[date.to_period("M").to_timestamp()]
-        st = RatingState(date, players, {x: i for i, x in enumerate(players)}, R, nb, nw,
-                         venues, {x: i for i, x in enumerate(venues)}, V, p, names, bat_pos, usage)
+        st = RatingState(date, players, {x: i for i, x in enumerate(players)}, S["R"], S["nb"], S["nw"],
+                         venues, {x: i for i, x in enumerate(venues)}, S["V"], p, names, bat_pos, usage,
+                         PH=S["PH"])
         yr = min(date.year, 2026)
         T = tables.setdefault(yr, bl.table(yr))
         for _, r in day.iterrows():
@@ -154,7 +150,7 @@ def main():
     variants = a.variants or list(tuned)
     inputs, balls = _load_inputs()
     names = dict(pd.read_parquet(f"{PROC}/players.parquet").values)
-    bl = pickle.load(open(f"{PROC}/baseline.pkl", "rb"))
+    bl = load_baseline()
     ex = sim.extras_from(bl)
     tm = test_matches(pd.Timestamp(a.start), a.bbl_only)
     print(f"{len(tm)} test matches", flush=True)

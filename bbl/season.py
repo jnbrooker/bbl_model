@@ -15,6 +15,7 @@ import pandas as pd
 
 from bbl import sim
 from bbl.baseline import Baseline  # noqa: F401
+from bbl.ratings import load_baseline
 from bbl.ratings import RatingState  # noqa: F401
 from bbl.squads import resolve_squads
 
@@ -33,15 +34,21 @@ NO_DATA_PENALTY = 4.0    # runs; uncapped squad players are weaker than the pool
 
 
 # ---------------------------------------------------------------- XI selection
+PHASE_W = np.array([6, 9, 5]) / 20   # overs per phase: powerplay / middle / death
+
+
 def player_profile(st, pid):
-    r = st.player_ratings(pid)
+    R3 = st.phase_ratings(pid)                       # (3, 4) effective ratings per phase
+    r = PHASE_W @ R3                                 # over-weighted average across phases
     usage = st.bowl_usage.get(pid)
     exp_overs = float(usage.sum()) if usage is not None else 0.0
     return dict(bat_val=RUN_PT * r[0] + WKT_PT * r[1],          # runs/ball vs average bowler
                 bowl_val=RUN_PT * r[2] + WKT_PT * r[3],         # runs saved/ball vs average batter
                 bat_pos=st.bat_pos.get(pid, 9.0),
                 overs_cap=min(4.0, 1.25 * exp_overs), exp_overs=exp_overs,
-                bat_run=1500 + r[0], bat_wkt=1500 + r[1], bowl_run=1500 + r[2], bowl_wkt=1500 + r[3])
+                bat_run=1500 + r[0], bat_wkt=1500 + r[1], bowl_run=1500 + r[2], bowl_wkt=1500 + r[3],
+                **{f"bat_elo_{ph}": 1500 + R3[k, :2].mean() for k, ph in enumerate(("pp", "mid", "death"))},
+                **{f"bowl_elo_{ph}": 1500 + R3[k, 2:].mean() for k, ph in enumerate(("pp", "mid", "death"))})
 
 
 def pick_xi(sq_team, st):
@@ -178,7 +185,7 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     st = pickle.load(open(f"{PROC}/state.pkl", "rb"))
-    bl = pickle.load(open(f"{PROC}/baseline.pkl", "rb"))
+    bl = load_baseline()
     T, ex = bl.table(2026), sim.extras_from(bl)
     fixtures = pd.read_csv(a.fixtures)
     sq = resolve_squads(st)

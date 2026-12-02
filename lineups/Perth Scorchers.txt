@@ -1,7 +1,6 @@
 # Perth Scorchers - auto-picked from squad by Elo (bbl.season). Edit and rerun with --use-lineups.
 MR Marsh
 AHT Donald
-Z Crawley
 C Connolly
 AM Hardie
 AJ Turner
@@ -9,4 +8,5 @@ JL Curtis
 AC Agar
 JA Richardson
 CG Harrison
+BL Couch
 M Beardman

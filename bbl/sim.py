@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from bbl import elo
-from bbl.features import RRR_EDGES
+from bbl.features import RRR_EDGES, settle_bucket
 
 RUNS = elo.RUNS
 
@@ -26,7 +26,7 @@ class Team:
 
 
 def _team_arrays(st, team):
-    R = np.array([st.player_ratings(p) for p in team.xi])            # (11, 4)
+    R = np.array([st.phase_ratings(p) for p in team.xi])             # (k, 3 phases, 4)
     usage = np.array([st.bowl_usage.get(p, np.full(20, 0.01)) for p in team.xi])  # (k, 20)
     usage = np.maximum(usage, 1e-3)
     return R, usage
@@ -83,9 +83,11 @@ def _sim_innings(rng, n, T, inn, bat_R, bowl_R, usage, venue_R, extras, target=N
             else:
                 rrr = (target - score) / np.maximum(120 - legal, 1)
                 ch = np.clip(np.searchsorted(RRR_EDGES, rrr, side="right") - 1, 0, 6) + 1
-            p = T[inn - 1, over, np.minimum(wk, 9), ch]               # (n, 8)
-            b_R = bat_R[striker]
-            w_R = bowl_R[bw]
+            sb = settle_bucket(bat_balls[ar, striker])                # how long the striker has been in
+            p = T[inn - 1, over, np.minimum(wk, 9), ch, sb]           # (n, 8)
+            ph = 0 if over < 6 else (1 if over < 15 else 2)
+            b_R = bat_R[striker, ph]
+            w_R = bowl_R[bw, ph]
             lg = np.log(p[:, 0] / (1 - p[:, 0])) + elo.A_W * (w_R[:, 3] - b_R[:, 1] + venue_R[1])
             pw = 1 / (1 + np.exp(-lg))
             pro = p[:, 1]

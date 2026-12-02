@@ -17,6 +17,7 @@ import pandas as pd
 
 from bbl import sim
 from bbl.baseline import Baseline  # noqa: F401
+from bbl.ratings import load_baseline
 from bbl.ratings import RatingState, find_player  # noqa: F401
 
 PROC = "data/processed"
@@ -82,7 +83,7 @@ def main():
             print(f"{nm:<28} faced {nb:>5}  bowled {nw:>5}   bat_run {r[0]:.0f} bat_wkt {r[1]:.0f}  "
                   f"bowl_run {r[2]:.0f} bowl_wkt {r[3]:.0f}")
         return
-    bl = pickle.load(open(f"{PROC}/baseline.pkl", "rb"))
+    bl = load_baseline()
     A, B = read_lineup(st, a.team_a), read_lineup(st, a.team_b)
     out = sim.simulate_match(st, bl.table(a.year), A, B, a.venue, n=a.n, bat_first=a.bat_first,
                              seed=a.seed, extras=sim.extras_from(bl))

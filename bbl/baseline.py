@@ -12,7 +12,7 @@ CTX = ["innings", "over", "wkts", "chase", "year"]
 YEAR_MIN, YEAR_MAX = 2010, 2026
 
 
-def _design(df):
+def _design(df, settled=False):
     X = pd.DataFrame({
         "inn_over": df["innings"].astype(str) + "_" + df["over"].astype(str),
         "wkts": df["wkts"].astype(str),
@@ -21,14 +21,21 @@ def _design(df):
         "chase_wkts": df["chase"].astype(str) + "_" + df["wkts"].clip(upper=7).astype(str),
         "year": df["year"].clip(YEAR_MIN, YEAR_MAX).astype(str),
     })
+    if settled:  # how long the striker has been in: new batters score slower and get out more
+        X["settle_phase"] = df["settle"].astype(str) + "_" + df["phase"].astype(str)
+        X["settle_wkts"] = df["settle"].astype(str) + "_" + df["wkts"].clip(upper=7).astype(str)
     return X
 
 
 class Baseline:
+    def __init__(self, settled=False):
+        self.settled = settled
+
     def fit(self, balls):
         leg = balls[balls["legal"]]
-        agg = leg.groupby(CTX + ["phase", "outcome"], observed=True).size().rename("n").reset_index()
-        X = _design(agg)
+        keys = CTX + ["phase", "outcome"] + (["settle"] if self.settled else [])
+        agg = leg.groupby(keys, observed=True).size().rename("n").reset_index()
+        X = _design(agg, self.settled)
         self.enc = OneHotEncoder(handle_unknown="ignore")
         Xe = self.enc.fit_transform(X)
         self.clf = LogisticRegression(C=10.0, max_iter=2000)
@@ -43,21 +50,23 @@ class Baseline:
 
     def predict(self, df):
         """Return (n, 8) class probabilities for rows with the CTX columns + phase."""
-        P = self.clf.predict_proba(self.enc.transform(_design(df)))
+        P = self.clf.predict_proba(self.enc.transform(_design(df, getattr(self, "settled", False))))
         out = np.zeros((len(df), N_CLASSES))
         out[:, self.clf.classes_] = P
         return out
 
     def table(self, year):
-        """Full lookup table [innings(2), over(20), wkts(10), chase(8)] -> probs for the simulator."""
-        idx = pd.MultiIndex.from_product([[1, 2], range(20), range(10), range(8)],
-                                         names=["innings", "over", "wkts", "chase"]).to_frame(index=False)
+        """Lookup table [innings(2), over(20), wkts(10), chase(8), settle(N_SETTLE)] -> probs for the
+        simulator. Without the settled feature the settle axis is constant."""
+        from bbl.features import N_SETTLE
+        idx = pd.MultiIndex.from_product([[1, 2], range(20), range(10), range(8), range(N_SETTLE)],
+                                         names=["innings", "over", "wkts", "chase", "settle"]).to_frame(index=False)
         idx = idx[(idx.innings == 1) == (idx.chase == 0)]
         idx["year"] = year
         idx["phase"] = np.where(idx.over < 6, 0, np.where(idx.over < 15, 1, 2))
         P = self.predict(idx)
-        T = np.zeros((2, 20, 10, 8, N_CLASSES))
-        T[idx.innings - 1, idx.over, idx.wkts, idx.chase] = P
+        T = np.zeros((2, 20, 10, 8, N_SETTLE, N_CLASSES))
+        T[idx.innings - 1, idx.over, idx.wkts, idx.chase, idx.settle] = P
         T[0, :, :, 1:] = T[0, :, :, :1]  # first innings ignores chase
         return T
 
@@ -68,10 +77,12 @@ if __name__ == "__main__":
     t = time.time()
     balls = load_balls()
     print("loaded", len(balls), time.time() - t)
+    import sys
     from bbl.baseline import Baseline as B
-    bl = B().fit(balls)
+    settled = "--settled" in sys.argv
+    bl = B(settled=settled).fit(balls)
     print("fit", time.time() - t)
-    pickle.dump(bl, open("data/processed/baseline.pkl", "wb"))
+    pickle.dump(bl, open("data/processed/baseline%s.pkl" % ("_settled" if settled else ""), "wb"))
     leg = balls[balls.legal]
     P = bl.predict(leg.iloc[-200000:])
     y = leg.outcome.values[-200000:]
